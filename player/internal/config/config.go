@@ -367,8 +367,9 @@ func (c Config) Env() []string {
 		return env
 	}
 	for i, kv := range env {
-		if strings.HasPrefix(kv, "PATH=") {
-			env[i] = "PATH=" + c.BinDir + string(os.PathListSeparator) + kv[len("PATH="):]
+		// Windows spells it "Path" and env names are case-insensitive there.
+		if strings.HasPrefix(kv, "PATH=") || runtime.GOOS == "windows" && len(kv) >= 5 && strings.EqualFold(kv[:5], "PATH=") {
+			env[i] = kv[:5] + c.BinDir + string(os.PathListSeparator) + kv[5:]
 			return env
 		}
 	}

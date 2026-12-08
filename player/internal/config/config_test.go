@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -62,14 +63,14 @@ func TestYtDlpPathAndEnv(t *testing.T) {
 	if got := (Config{}).YtDlpPath(); !strings.HasPrefix(got, "yt-dlp") {
 		t.Fatalf("YtDlpPath = %q", got)
 	}
-	if got := (Config{BinDir: "/opt/bin"}).YtDlpPath(); !strings.HasPrefix(got, "/opt/bin/yt-dlp") {
+	if got := (Config{BinDir: "/opt/bin"}).YtDlpPath(); !strings.HasPrefix(got, filepath.FromSlash("/opt/bin/yt-dlp")) {
 		t.Fatalf("YtDlpPath = %q", got)
 	}
 	t.Setenv("PATH", "/usr/bin")
 	var path string
 	for _, kv := range (Config{BinDir: "/opt/tools"}).Env() {
-		if strings.HasPrefix(kv, "PATH=") {
-			path = kv
+		if strings.HasPrefix(strings.ToUpper(kv), "PATH=") { // "Path" on Windows
+			path = "PATH=" + kv[5:]
 		}
 	}
 	if path != "PATH=/opt/tools"+string(os.PathListSeparator)+"/usr/bin" {
@@ -112,7 +113,7 @@ func TestSaveIsPrivateAndMasks(t *testing.T) {
 		t.Fatal(err)
 	}
 	st, _ := os.Stat(Path())
-	if st.Mode().Perm() != 0o600 {
+	if runtime.GOOS != "windows" && st.Mode().Perm() != 0o600 { // no unix perms on Windows
 		t.Fatalf("config perms %o, want 600", st.Mode().Perm())
 	}
 	if !Secret("listenbrainz_token") || !Secret("lastfm_session") || Secret("theme") {
@@ -212,6 +213,7 @@ func TestDirPrefersXDGThenExisting(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("GOOSENECK_HOME", "")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // os.UserHomeDir on Windows
 	t.Setenv("XDG_CONFIG_HOME", "")
 	want := filepath.Join(home, ".config", "gooseneck")
 	if got := Dir(); got != want {
