@@ -1,7 +1,9 @@
 package library
 
 import (
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/lubabs770/gooseneck/player/internal/ytm"
@@ -95,5 +97,33 @@ func TestTrackPathAndClean(t *testing.T) {
 	}
 	if clean("..") != "untitled" || clean(" a\x01b ") != "ab" {
 		t.Fatal("clean")
+	}
+	for in, want := range map[string]string{
+		"CON": "_CON", "aux": "_aux", "Nul.Vol 2": "_Nul.Vol 2", "com1": "_com1", "LPT9 .x": "_LPT9 .x",
+		"Console": "Console", "Auxiliary": "Auxiliary", "Vol. 2...": "Vol. 2", "../../x": "-..-x",
+		strings.Repeat("a", 119) + ".b": strings.Repeat("a", 119),
+	} {
+		if got := clean(in); got != want {
+			t.Errorf("clean(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Every name clean produces must be creatable as a folder and a file, on the
+// OS running the test (CI runs it on Windows too).
+func TestCleanNamesAreCreatable(t *testing.T) {
+	dir := t.TempDir()
+	for _, in := range []string{"CON", "aux", "Nul.Vol 2", "COM1", "Vol. 2...", "AC/DC: Why?", "שלום  ", "Ünï\\x", " . ", "a\tb"} {
+		name := clean(in)
+		if err := os.Mkdir(filepath.Join(dir, name), 0o755); err != nil {
+			t.Errorf("mkdir clean(%q)=%q: %v", in, name, err)
+			continue
+		}
+		f, err := os.Create(filepath.Join(dir, name, name+" [abcdefghijk].m4a"))
+		if err != nil {
+			t.Errorf("create in clean(%q)=%q: %v", in, name, err)
+			continue
+		}
+		f.Close()
 	}
 }

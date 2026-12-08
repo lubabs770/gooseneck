@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,7 +78,7 @@ func (l *Lib) trackPath(s ytm.Song) string {
 		name = fmt.Sprintf("%02d - %s", s.Index, name)
 	}
 	return filepath.Join(l.Cfg.Downloads(), clean(orElse(artist, "Unknown Artist")), clean(album),
-		name+" ["+s.VideoID+"]")
+		name+" ["+clean(s.VideoID)+"]") // ids come from API callers too: never a path
 }
 
 func orElse(s, d string) string {
@@ -101,13 +102,20 @@ func clean(s string) string {
 	}, strings.TrimSpace(s))
 	s = strings.Trim(s, ". ")
 	if len([]rune(s)) > 120 {
-		s = string([]rune(s)[:120])
+		s = strings.TrimRight(string([]rune(s)[:120]), ". ")
 	}
 	if s == "" {
 		s = "untitled"
 	}
+	if reserved.MatchString(s) {
+		s = "_" + s
+	}
 	return s
 }
+
+// reserved matches names Windows keeps for devices, with or without an
+// extension: a folder named "Con" or "Aux" can't be created there.
+var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])( *\.|$)`)
 
 // Download saves songs as audio files with yt-dlp, 3 at a time. Songs already
 // on disk are skipped. fn (optional) receives progress; it may be called from
