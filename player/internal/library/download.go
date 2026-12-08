@@ -218,6 +218,9 @@ func (l *Lib) fetch(ctx context.Context, s ytm.Song, progress func(float64)) (st
 		"--progress-template", "download:GNPROG %(progress._percent_str)s",
 		"--print", "after_move:filepath",
 		"-o", base + ".%(ext)s",
+		// On Windows yt-dlp writes to a pipe in the ANSI code page, dropping or
+		// mangling non-ASCII letters, so the printed path wouldn't be the file.
+		"--encoding", "utf-8",
 	}
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
 		args = append(args, "--embed-metadata") // tags for other players; needs ffmpeg
