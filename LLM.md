@@ -172,7 +172,7 @@ internal/selfupdate      `goose upgrade`: GitHub release lookup, checksum check,
   backport of mpv PR #18193; drop it once a released mpv waits by itself.
 - Every process (TUI, CLI) talks to the same socket; one connection per batch
   of commands (`Player.Batch`), unsolicited events are skipped.
-- Non-mpv players and Windows fall back to fire-and-forget (`Managed() == false`).
+- Non-mpv players fall back to fire-and-forget (`Managed() == false`). On Windows mpv IPC uses the named pipe `\\.\pipe\gooseneck-mpv` (go-winio).
 
 ### TUI (`internal/tui`)
 

@@ -7,6 +7,10 @@ on:
       - "player/**"
       - ".github/workflows/build-player.yml"
     tags: ["v*"]
+  pull_request:
+    paths:
+      - "player/**"
+      - ".github/workflows/build-player.yml"
   workflow_dispatch: {}
 
 permissions:
@@ -14,8 +18,12 @@ permissions:
 
 jobs:
   test:
-    name: vet + test
-    runs-on: ubuntu-latest
+    name: vet + test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v5

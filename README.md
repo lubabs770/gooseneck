@@ -335,6 +335,4 @@ demo/setup.sh && vhs demo/tui.tape && vhs demo/cli.tape
 
 ## Roadmap
 
-- **Windows playback control** — mpv's named-pipe IPC (Windows plays, but
-  fire-and-forget for now).
 - **Lyrics** in the sidebar where YouTube Music has them.

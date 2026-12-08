@@ -5,9 +5,10 @@
 // script) talks to the same player through the socket, so playback outlives the
 // TUI and can be controlled from anywhere.
 //
-// Players other than mpv (or Windows, where mpv uses named pipes) fall back to
-// fire-and-forget: the URLs are handed to the player and gooseneck can't
-// control it afterwards.
+// On Windows the "socket" is a named pipe (\\.\pipe\gooseneck-mpv).
+//
+// Players other than mpv fall back to fire-and-forget: the URLs are handed to
+// the player and gooseneck can't control it afterwards.
 package mpv
 
 import (
@@ -50,16 +51,13 @@ type Player struct {
 	Sock string
 }
 
-// New returns a handle using the default socket location.
+// New returns a handle using the default socket (named pipe on Windows).
 func New(cfg config.Config) *Player {
-	return &Player{Cfg: cfg, Sock: filepath.Join(config.RuntimeDir(), "mpv.sock")}
+	return &Player{Cfg: cfg, Sock: defaultSock()}
 }
 
 // Managed reports whether the configured player is mpv and IPC is available.
 func (p *Player) Managed() bool {
-	if runtime.GOOS == "windows" {
-		return false
-	}
 	base := strings.ToLower(filepath.Base(p.Cfg.Player))
 	return strings.HasPrefix(base, "mpv")
 }
@@ -177,8 +175,9 @@ func (p *Player) Alive() bool {
 //go:embed ytdl_wait.lua
 var ytdlWait []byte
 
-// waitScript is where Start writes ytdl_wait.lua, next to the socket.
-func (p *Player) waitScript() string { return filepath.Join(filepath.Dir(p.Sock), "ytdl_wait.lua") }
+// waitScript is where Start writes ytdl_wait.lua. It's in the runtime dir, not
+// next to the socket, since on Windows the socket is a named pipe.
+func (p *Player) waitScript() string { return filepath.Join(config.RuntimeDir(), "ytdl_wait.lua") }
 
 // Args are the flags the daemon is started with.
 func (p *Player) Args() []string {
@@ -214,10 +213,15 @@ func (p *Player) Start() error {
 	if p.Alive() {
 		return nil
 	}
-	if err := os.MkdirAll(filepath.Dir(p.Sock), 0o700); err != nil {
+	if err := os.MkdirAll(config.RuntimeDir(), 0o700); err != nil {
 		return err
 	}
-	_ = os.Remove(p.Sock) // stale socket from a crashed daemon
+	if runtime.GOOS != "windows" { // a pipe vanishes with its owner; a socket file doesn't
+		if err := os.MkdirAll(filepath.Dir(p.Sock), 0o700); err != nil {
+			return err
+		}
+		_ = os.Remove(p.Sock) // stale socket from a crashed daemon
+	}
 	if err := os.WriteFile(p.waitScript(), ytdlWait, 0o600); err != nil {
 		return err
 	}
