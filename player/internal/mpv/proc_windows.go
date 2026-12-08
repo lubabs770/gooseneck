@@ -3,18 +3,31 @@
 package mpv
 
 import (
-	"errors"
 	"net"
 	"os/exec"
+	"syscall"
+	"time"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
 )
 
-func detach(cmd *exec.Cmd) {}
+// defaultSock: mpv on Windows serves IPC on a named pipe, not a socket file.
+func defaultSock() string { return `\\.\pipe\gooseneck-mpv` }
 
-// mpv on Windows uses a named pipe for IPC; gooseneck falls back to
-// fire-and-forget playback there (Managed reports false).
-func dial(sock string) (net.Conn, error) {
-	return nil, errors.New("mpv IPC is not supported on Windows")
+// detach starts the child with no console window, in its own process group,
+// so it survives the parent and a closed console doesn't take it down.
+func detach(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NO_WINDOW | windows.CREATE_NEW_PROCESS_GROUP,
+	}
 }
 
-// Detach is a no-op on Windows.
-func Detach(cmd *exec.Cmd) {}
+func dial(sock string) (net.Conn, error) {
+	t := 500 * time.Millisecond
+	return winio.DialPipe(sock, &t)
+}
+
+// Detach starts cmd windowless and detached (exported for other background helpers).
+func Detach(cmd *exec.Cmd) { detach(cmd) }
