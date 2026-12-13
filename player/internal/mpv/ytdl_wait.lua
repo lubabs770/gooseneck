@@ -13,15 +13,30 @@
 -- the failure is recorded and mpv goes on to the next song.
 local utils = require 'mp.utils'
 local fails = 0
-local retry = {} -- path -> "queued" | "loading"
+-- the one retry in flight: {path, failed = entry id, copy = entry id, started}
+local pending
+
+local function entry_id(pos)
+    return mp.get_property_number(("playlist/%d/id"):format(pos or mp.get_property_number("playlist-pos", -1)))
+end
+
+local function report(path, stderr)
+    fails = fails + 1
+    mp.set_property_native("user-data/gooseneck/fail", {seq = fails, path = path, stderr = stderr or ""})
+end
 
 mp.add_hook("on_load", 5, function(hook)
-    local path = mp.get_property("path", "")
-    if retry[path] ~= "queued" then return end
-    retry[path] = "loading"
-    local pos = mp.get_property_number("playlist-pos", 0)
-    if pos > 0 and mp.get_property(("playlist/%d/filename"):format(pos - 1)) == path then
-        mp.commandv("playlist-remove", tostring(pos - 1))
+    if not pending then return end
+    if entry_id() ~= pending.copy or pending.started then
+        pending = nil -- he moved on (skip, new queue): forget the retry
+        return
+    end
+    pending.started = true
+    for i = 0, mp.get_property_number("playlist-count", 0) - 1 do
+        if entry_id(i) == pending.failed then
+            mp.commandv("playlist-remove", tostring(i))
+            break
+        end
     end
     hook:defer()
     mp.add_timeout(3, function() hook:cont() end)
@@ -32,21 +47,25 @@ mp.add_hook("on_load", 15, function(hook)
     if not raw then return end
     local res = utils.parse_json(raw)
     -- ytdl_hook (on_load 10) just set it for this file, so a failure is this file's
-    if res and res.status ~= 0 then
+    -- (only for web addresses: a local file after a failed song sees the old result)
+    if res and res.status ~= 0 and mp.get_property("path", ""):find("^%a+://") then
         local path = mp.get_property("path", "")
-        if not retry[path] then
-            retry[path] = "queued"
-            mp.msg.info("yt-dlp failed, trying once more: " .. path)
-            mp.commandv("loadfile", path, "insert-next")
+        if pending and pending.started and entry_id() == pending.copy then
+            pending = nil -- the retry failed too
+            report(path, res.stderr)
             return
         end
-        retry[path] = nil
-        fails = fails + 1
-        mp.set_property_native("user-data/gooseneck/fail",
-            {seq = fails, path = path, stderr = res.stderr or ""})
+        -- insert-next needs mpv 0.38; without it, report now
+        local r = mp.command_native({"loadfile", path, "insert-next"})
+        if not (r and r.playlist_entry_id) then
+            report(path, res.stderr)
+            return
+        end
+        mp.msg.info("yt-dlp failed, trying once more: " .. path)
+        pending = {path = path, failed = entry_id(), copy = r.playlist_entry_id}
         return
     end
-    retry[mp.get_property("path", "")] = nil
+    pending = nil -- it loaded
     local json = res and res.stdout and utils.parse_json(res.stdout)
     -- the property outlives its track: only trust it for the file loading now
     if not json or not json.id or not mp.get_property("path", ""):find(json.id, 1, true) then return end
