@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/lubabs770/gooseneck/player/internal/catalog"
@@ -29,7 +31,8 @@ const (
 
 // Lib bundles everything gooseneck needs at runtime.
 type Lib struct {
-	local *scrobble.Local // opened on first use
+	local    *scrobble.Local // opened on first use
+	failSeen atomic.Int64    // last stream failure written to the log
 
 	Cfg    config.Config
 	Cat    *catalog.Catalog
@@ -329,7 +332,16 @@ func TrackMeta(s ytm.Song) store.Track {
 // NowPlaying is the player status joined with the current track's metadata.
 type NowPlaying struct {
 	mpv.Status
-	Track store.Track `json:"track"`
+	Track  store.Track `json:"track"`
+	Failed *Failed     `json:"failed,omitempty"`
+}
+
+// Failed is the last song that couldn't be streamed, in words for the user.
+// Seq changes with every new failure.
+type Failed struct {
+	Seq     int    `json:"seq"`
+	VideoID string `json:"video_id"`
+	Message string `json:"message"`
 }
 
 // Now returns what's playing. Not running -> mpv.ErrNotRunning.
@@ -339,6 +351,13 @@ func (l *Lib) Now() (NowPlaying, error) {
 		return NowPlaying{Status: st}, err
 	}
 	np := NowPlaying{Status: st}
+	if f := st.Fail; f.Seq > 0 {
+		id := mpv.VideoIDFromURL(f.Path)
+		if l.failSeen.Swap(int64(f.Seq)) != int64(f.Seq) {
+			log.Printf("stream %s: yt-dlp: %s", id, strings.TrimSpace(f.Stderr))
+		}
+		np.Failed = &Failed{Seq: f.Seq, VideoID: id, Message: friendly(f.Stderr, "play")}
+	}
 	if st.VideoID != "" {
 		if t, ok := l.DB.Track(st.VideoID); ok {
 			np.Track = t

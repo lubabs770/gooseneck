@@ -457,10 +457,20 @@ type Status struct {
 	Title    string  `json:"media_title,omitempty"`
 	Repeat   string  `json:"repeat"` // off | all | one
 	Buffer   bool    `json:"buffering"`
+	Fail     Fail    `json:"-"` // the last stream yt-dlp couldn't open
+}
+
+// Fail is the last stream yt-dlp couldn't open (ytdl_wait.lua). Seq counts
+// failures since mpv started; 0 means none.
+type Fail struct {
+	Seq    int    `json:"seq"`
+	Path   string `json:"path"`
+	Stderr string `json:"stderr"`
 }
 
 var statusProps = []string{"idle-active", "pause", "time-pos", "duration", "playlist-pos",
-	"playlist-count", "volume", "mute", "path", "media-title", "loop-playlist", "loop-file", "paused-for-cache"}
+	"playlist-count", "volume", "mute", "path", "media-title", "loop-playlist", "loop-file", "paused-for-cache",
+	"user-data/gooseneck/fail"}
 
 // Status queries the daemon. A missing daemon yields ErrNotRunning.
 func (p *Player) Status() (Status, error) {
@@ -496,6 +506,7 @@ func (p *Player) Status() (Status, error) {
 		st.Repeat = "all"
 	}
 	val(12, &st.Buffer)
+	val(13, &st.Fail)
 	if st.Index < 0 || st.VideoID == "" {
 		st.Idle = true
 	}
