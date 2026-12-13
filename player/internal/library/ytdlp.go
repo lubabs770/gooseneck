@@ -48,6 +48,7 @@ func (l *Lib) uploadsAlbum(channelID string) (*ytm.Album, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, l.Cfg.YtDlpPath(), "--flat-playlist", "--ignore-errors", "-J",
+		"--encoding", "utf-8", // see fetch
 		"https://www.youtube.com/channel/"+channelID)
 	cmd.Env = l.Cfg.Env()
 	out, err := cmd.Output()

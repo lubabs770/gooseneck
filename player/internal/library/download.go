@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -77,7 +78,7 @@ func (l *Lib) trackPath(s ytm.Song) string {
 		name = fmt.Sprintf("%02d - %s", s.Index, name)
 	}
 	return filepath.Join(l.Cfg.Downloads(), clean(orElse(artist, "Unknown Artist")), clean(album),
-		name+" ["+s.VideoID+"]")
+		name+" ["+clean(s.VideoID)+"]") // ids come from API callers too: never a path
 }
 
 func orElse(s, d string) string {
@@ -101,13 +102,20 @@ func clean(s string) string {
 	}, strings.TrimSpace(s))
 	s = strings.Trim(s, ". ")
 	if len([]rune(s)) > 120 {
-		s = string([]rune(s)[:120])
+		s = strings.TrimRight(string([]rune(s)[:120]), ". ")
 	}
 	if s == "" {
 		s = "untitled"
 	}
+	if reserved.MatchString(s) {
+		s = "_" + s
+	}
 	return s
 }
+
+// reserved matches names Windows keeps for devices, with or without an
+// extension: a folder named "Con" or "Aux" can't be created there.
+var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])( *\.|$)`)
 
 // Download saves songs as audio files with yt-dlp, 3 at a time. Songs already
 // on disk are skipped. fn (optional) receives progress; it may be called from
@@ -210,6 +218,9 @@ func (l *Lib) fetch(ctx context.Context, s ytm.Song, progress func(float64)) (st
 		"--progress-template", "download:GNPROG %(progress._percent_str)s",
 		"--print", "after_move:filepath",
 		"-o", base + ".%(ext)s",
+		// On Windows yt-dlp writes to a pipe in the ANSI code page, dropping or
+		// mangling non-ASCII letters, so the printed path wouldn't be the file.
+		"--encoding", "utf-8",
 	}
 	if _, err := exec.LookPath("ffmpeg"); err == nil {
 		args = append(args, "--embed-metadata") // tags for other players; needs ffmpeg
