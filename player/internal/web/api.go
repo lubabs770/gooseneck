@@ -508,6 +508,7 @@ func (s *Server) scrobblesStats(r *http.Request) (any, error) {
 // ---- downloads --------------------------------------------------------------
 
 func (s *Server) downloads(r *http.Request) (any, error) {
+	s.lib.Reconcile() // the page shows what's really on disk
 	list, err := s.lib.DB.Downloads()
 	if list == nil {
 		list = []store.Download{}

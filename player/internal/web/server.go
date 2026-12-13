@@ -65,6 +65,11 @@ func (s *Server) Serve(ctx context.Context) error {
 	// between concurrent handlers. A failure isn't fatal (Stats shows it).
 	_, _ = s.lib.LocalScrobbles()
 	go s.poll(ctx)
+	go func() { // match download records to the music folder
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		s.lib.Reconcile()
+	}()
 	h := s.Handler()
 	errc := make(chan error, len(s.opts.Addrs))
 	var srvs []*http.Server

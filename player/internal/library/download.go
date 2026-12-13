@@ -65,10 +65,7 @@ func (l *Lib) IsDownloaded(songs []ytm.Song) map[string]bool {
 // <dir>/<Artist>/<Album>/<NN - >Title [videoId]. The id in brackets lets the
 // player recognise local files as the same track.
 func (l *Lib) trackPath(s ytm.Song) string {
-	artist := s.Artist
-	if i := strings.Index(artist, ","); i > 0 { // "A, B & C" -> first credited artist
-		artist = artist[:i]
-	}
+	artist := l.folderArtist(s)
 	album := s.Album
 	if album == "" {
 		album = "Singles"
@@ -79,6 +76,26 @@ func (l *Lib) trackPath(s ytm.Song) string {
 	}
 	return filepath.Join(l.Cfg.Downloads(), clean(orElse(artist, "Unknown Artist")), clean(album),
 		name+" ["+clean(s.VideoID)+"]") // ids come from API callers too: never a path
+}
+
+// folderArtist names a song's artist folder. The catalog's name for the
+// song's artist wins: credits vary from track to track ("A feat. B", "A & B",
+// "A, B"), and an album split over several artist folders is what users saw
+// as a messy Downloads folder. Without a catalog entry, the first credited
+// artist.
+func (l *Lib) folderArtist(s ytm.Song) string {
+	if l.Cat != nil && s.ArtistID != "" {
+		if a, ok := l.Cat.Get(s.ArtistID); ok && strings.TrimSpace(a.Name) != "" {
+			return a.Name
+		}
+	}
+	artist := s.Artist
+	for _, sep := range []string{", ", " & ", " feat. ", " ft. ", " x "} {
+		if i := strings.Index(artist, sep); i > 0 {
+			artist = artist[:i]
+		}
+	}
+	return artist
 }
 
 func orElse(s, d string) string {
