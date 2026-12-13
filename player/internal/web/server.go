@@ -67,8 +67,9 @@ func (s *Server) Serve(ctx context.Context) error {
 	go s.poll(ctx)
 	go func() { // match download records to the music folder
 		s.mu.RLock()
-		defer s.mu.RUnlock()
-		s.lib.Reconcile()
+		root := s.lib.Cfg.Downloads()
+		s.mu.RUnlock()
+		s.lib.Reconcile(root, 0) // walks the disk: not under the API lock
 	}()
 	h := s.Handler()
 	errc := make(chan error, len(s.opts.Addrs))

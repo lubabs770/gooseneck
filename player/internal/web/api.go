@@ -508,7 +508,7 @@ func (s *Server) scrobblesStats(r *http.Request) (any, error) {
 // ---- downloads --------------------------------------------------------------
 
 func (s *Server) downloads(r *http.Request) (any, error) {
-	s.lib.Reconcile() // the page shows what's really on disk
+	s.lib.Reconcile(s.lib.Cfg.Downloads(), 5*time.Second) // the page shows what's really on disk
 	list, err := s.lib.DB.Downloads()
 	if list == nil {
 		list = []store.Download{}
@@ -527,11 +527,11 @@ func (s *Server) download(r *http.Request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	songs := req.Songs
+	songs, cat := req.Songs, s.lib.Cat // the job outlives this handler's lock
 	go func() {
 		s.dl.Lock()
 		defer s.dl.Unlock()
-		res := s.lib.Download(context.Background(), songs, func(ev library.DownloadEvent) {
+		res := s.lib.DownloadIn(context.Background(), cat, songs, func(ev library.DownloadEvent) {
 			if ev.Err != nil {
 				ev.Error = ev.Err.Error()
 			}

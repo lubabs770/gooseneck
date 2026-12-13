@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/lubabs770/gooseneck/player/internal/catalog"
 	"github.com/lubabs770/gooseneck/player/internal/mpv"
 	"github.com/lubabs770/gooseneck/player/internal/store"
 	"github.com/lubabs770/gooseneck/player/internal/ytm"
@@ -64,8 +65,8 @@ func (l *Lib) IsDownloaded(songs []ytm.Song) map[string]bool {
 // trackPath is where a song is saved (without extension):
 // <dir>/<Artist>/<Album>/<NN - >Title [videoId]. The id in brackets lets the
 // player recognise local files as the same track.
-func (l *Lib) trackPath(s ytm.Song) string {
-	artist := l.folderArtist(s)
+func (l *Lib) trackPath(cat *catalog.Catalog, s ytm.Song) string {
+	artist := folderArtist(cat, s)
 	album := s.Album
 	if album == "" {
 		album = "Singles"
@@ -82,15 +83,15 @@ func (l *Lib) trackPath(s ytm.Song) string {
 // song's artist wins: credits vary from track to track ("A feat. B", "A & B",
 // "A, B"), and an album split over several artist folders is what users saw
 // as a messy Downloads folder. Without a catalog entry, the first credited
-// artist.
-func (l *Lib) folderArtist(s ytm.Song) string {
-	if l.Cat != nil && s.ArtistID != "" {
-		if a, ok := l.Cat.Get(s.ArtistID); ok && strings.TrimSpace(a.Name) != "" {
+// artist ("&" can be part of a band's name, so it doesn't split).
+func folderArtist(cat *catalog.Catalog, s ytm.Song) string {
+	if cat != nil && s.ArtistID != "" {
+		if a, ok := cat.Get(s.ArtistID); ok && strings.TrimSpace(a.Name) != "" {
 			return a.Name
 		}
 	}
 	artist := s.Artist
-	for _, sep := range []string{", ", " & ", " feat. ", " ft. ", " x "} {
+	for _, sep := range []string{", ", " feat. ", " ft. "} {
 		if i := strings.Index(artist, sep); i > 0 {
 			artist = artist[:i]
 		}
@@ -138,6 +139,12 @@ var reserved = regexp.MustCompile(`(?i)^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9�
 // on disk are skipped. fn (optional) receives progress; it may be called from
 // several goroutines but never concurrently.
 func (l *Lib) Download(ctx context.Context, songs []ytm.Song, fn func(DownloadEvent)) DownloadResult {
+	return l.DownloadIn(ctx, l.Cat, songs, fn)
+}
+
+// DownloadIn is Download naming artist folders from cat, a snapshot the
+// caller took under its lock (the web server swaps l.Cat while jobs run).
+func (l *Lib) DownloadIn(ctx context.Context, cat *catalog.Catalog, songs []ytm.Song, fn func(DownloadEvent)) DownloadResult {
 	songs = dedupe(songs)
 	meta := make([]store.Track, len(songs))
 	for i, s := range songs {
@@ -198,7 +205,7 @@ func (l *Lib) Download(ctx context.Context, songs []ytm.Song, fn func(DownloadEv
 					case <-ctx.Done():
 					}
 				}
-				path, err = l.fetch(ctx, ev.Song, func(pct float64) {
+				path, err = l.fetch(ctx, cat, ev.Song, func(pct float64) {
 					p := ev
 					p.Percent = pct
 					emit(p)
@@ -224,8 +231,8 @@ func (l *Lib) Download(ctx context.Context, songs []ytm.Song, fn func(DownloadEv
 }
 
 // fetch runs yt-dlp for one song and returns the saved file.
-func (l *Lib) fetch(ctx context.Context, s ytm.Song, progress func(float64)) (string, error) {
-	base := l.trackPath(s)
+func (l *Lib) fetch(ctx context.Context, cat *catalog.Catalog, s ytm.Song, progress func(float64)) (string, error) {
+	base := l.trackPath(cat, s)
 	if err := os.MkdirAll(filepath.Dir(base), 0o755); err != nil {
 		return "", err
 	}
@@ -286,6 +293,8 @@ func (l *Lib) fetch(ctx context.Context, s ytm.Song, progress func(float64)) (st
 
 // RemoveDownloads deletes the files for songs (and their empty folders).
 func (l *Lib) RemoveDownloads(videoIDs []string) (int, error) {
+	l.diskMu.Lock() // not while Reconcile is between its walk and its records
+	defer l.diskMu.Unlock()
 	n := 0
 	for _, id := range videoIDs {
 		p := l.DB.DownloadPath(id)

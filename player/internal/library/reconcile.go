@@ -1,6 +1,7 @@
 package library
 
 import (
+	"errors"
 	"io/fs"
 	"log"
 	"os"
@@ -12,11 +13,14 @@ import (
 	"github.com/lubabs770/gooseneck/player/internal/store"
 )
 
-// fileID matches a downloaded file's name: "<NN - >Title [videoId].ext".
-var fileID = regexp.MustCompile(`^(?:(\d+) - )?(.*) \[([A-Za-z0-9_-]{11})\]\.([A-Za-z0-9]+)$`)
+// fileID matches a downloaded song's name: "<NN - >Title [videoId].ext",
+// for the audio formats yt-dlp saves (wav: tests).
+var fileID = regexp.MustCompile(`(?i)^(?:(\d+) - )?(.*) \[([A-Za-z0-9_-]{11})\]\.(m4a|webm|opus|mp3|ogg|aac|flac|mka|wav)$`)
 
-// partial matches what yt-dlp leaves behind when a download is cut off.
-var partial = regexp.MustCompile(`\.(part|ytdl)$|\.part-Frag\d+|\.temp\.[A-Za-z0-9]+$`)
+// partial matches what yt-dlp leaves behind when a gooseneck download is cut
+// off: "... [videoId](.f140).m4a.part", ".ytdl", ".part-Frag3(.part)",
+// "... [videoId].temp.m4a". Only names with an id: never other programs' files.
+var partial = regexp.MustCompile(`\[[A-Za-z0-9_-]{11}\](\.f\d+)?\.(\w+\.(part|ytdl|part-Frag\d+(\.part)?)|temp\.\w+)$`)
 
 // Reconcile makes the download records match the music folder: records whose
 // file is gone are dropped (or follow the file, if it's elsewhere under the
@@ -24,12 +28,28 @@ var partial = regexp.MustCompile(`\.(part|ytdl)$|\.part-Frag\d+|\.temp\.[A-Za-z0
 // leftovers of interrupted downloads older than an hour are deleted. It runs
 // on start and whenever the Downloads page is opened, so files the user moved
 // or deleted never show as downloaded, and downloads survive a lost database.
-func (l *Lib) Reconcile() {
-	root := l.Cfg.Downloads()
-	onDisk := map[string]string{} // video id -> file
-	_ = filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+//
+// The Downloads page calls it on every load; within every seconds of the last
+// run it does nothing. If the folder isn't there at all (a drive not
+// plugged in yet), nothing is touched.
+func (l *Lib) Reconcile(root string, every time.Duration) {
+	l.diskMu.Lock()
+	defer l.diskMu.Unlock()
+	if time.Since(l.reconciled) < every {
+		return
+	}
+	l.reconciled = time.Now()
+	real, err := filepath.EvalSymlinks(root) // WalkDir doesn't follow a symlinked root
+	if err != nil {
+		return // not there: don't call every song gone
+	}
+	onDisk := map[string]string{} // video id -> file, under root as configured
+	_ = filepath.WalkDir(real, func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil
+		}
+		if rel, err := filepath.Rel(real, p); err == nil {
+			p = filepath.Join(root, rel)
 		}
 		name := d.Name()
 		if partial.MatchString(name) {
@@ -54,8 +74,8 @@ func (l *Lib) Reconcile() {
 	known := map[string]bool{}
 	for _, d := range recorded {
 		known[d.VideoID] = true
-		if _, err := os.Stat(d.Path); err == nil {
-			continue
+		if _, err := os.Stat(d.Path); !errors.Is(err, fs.ErrNotExist) {
+			continue // there, or can't tell (permissions, a drive hiccup): keep
 		}
 		if p, ok := onDisk[d.VideoID]; ok {
 			log.Printf("downloads: %s moved to %s", d.VideoID, p)
