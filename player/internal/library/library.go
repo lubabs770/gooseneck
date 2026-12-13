@@ -29,9 +29,7 @@ const (
 
 // Lib bundles everything gooseneck needs at runtime.
 type Lib struct {
-	local      *scrobble.Local // opened on first use
-	diskMu     sync.Mutex      // Reconcile vs RemoveDownloads
-	reconciled time.Time       // last Reconcile, under diskMu
+	local *scrobble.Local // opened on first use
 
 	Cfg    config.Config
 	Cat    *catalog.Catalog

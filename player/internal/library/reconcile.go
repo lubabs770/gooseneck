@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/lubabs770/gooseneck/player/internal/store"
@@ -22,6 +23,11 @@ var fileID = regexp.MustCompile(`(?i)^(?:(\d+) - )?(.*) \[([A-Za-z0-9_-]{11})\]\
 // "... [videoId].temp.m4a". Only names with an id: never other programs' files.
 var partial = regexp.MustCompile(`\[[A-Za-z0-9_-]{11}\](\.f\d+)?\.(\w+\.(part|ytdl|part-Frag\d+(\.part)?)|temp\.\w+)$`)
 
+var (
+	diskMu     sync.Mutex // Reconcile vs RemoveDownloads (one music folder per process)
+	reconciled time.Time  // last Reconcile, under diskMu
+)
+
 // Reconcile makes the download records match the music folder: records whose
 // file is gone are dropped (or follow the file, if it's elsewhere under the
 // folder), files gooseneck saved but has no record of are recorded again, and
@@ -33,12 +39,12 @@ var partial = regexp.MustCompile(`\[[A-Za-z0-9_-]{11}\](\.f\d+)?\.(\w+\.(part|yt
 // run it does nothing. If the folder isn't there at all (a drive not
 // plugged in yet), nothing is touched.
 func (l *Lib) Reconcile(root string, every time.Duration) {
-	l.diskMu.Lock()
-	defer l.diskMu.Unlock()
-	if time.Since(l.reconciled) < every {
+	diskMu.Lock()
+	defer diskMu.Unlock()
+	if time.Since(reconciled) < every {
 		return
 	}
-	l.reconciled = time.Now()
+	reconciled = time.Now()
 	real, err := filepath.EvalSymlinks(root) // WalkDir doesn't follow a symlinked root
 	if err != nil {
 		return // not there: don't call every song gone

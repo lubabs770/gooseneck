@@ -293,8 +293,8 @@ func (l *Lib) fetch(ctx context.Context, cat *catalog.Catalog, s ytm.Song, progr
 
 // RemoveDownloads deletes the files for songs (and their empty folders).
 func (l *Lib) RemoveDownloads(videoIDs []string) (int, error) {
-	l.diskMu.Lock() // not while Reconcile is between its walk and its records
-	defer l.diskMu.Unlock()
+	diskMu.Lock() // not while Reconcile is between its walk and its records
+	defer diskMu.Unlock()
 	n := 0
 	for _, id := range videoIDs {
 		p := l.DB.DownloadPath(id)
