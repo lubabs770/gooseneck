@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -252,14 +253,12 @@ func (l *Lib) fetch(ctx context.Context, s ytm.Song, progress func(float64)) (st
 		}
 	}
 	if err := cmd.Wait(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if i := strings.LastIndex(msg, "ERROR:"); i >= 0 {
-			msg = strings.TrimSpace(msg[i+6:])
+		if ctx.Err() != nil {
+			return "", ctx.Err()
 		}
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", errors.New(msg)
+		raw := strings.TrimSpace(stderr.String())
+		log.Printf("download %s: yt-dlp: %v: %s", s.VideoID, err, raw)
+		return "", errors.New(friendly(raw, "download"))
 	}
 	if path == "" {
 		return "", errors.New("yt-dlp did not report a file")
